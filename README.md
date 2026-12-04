@@ -12,15 +12,13 @@ the next 30 days.
 
 Method: per game, project the next 30 days from a robust recent level
 (median of the last 3 days, despiked) grown at a Theil-Sen slope of
-log daily visits, and compare against the visits still needed to reach
-100k. The ratio is boosted by staying power (favorites share, session
-length) and damped for old games, then mapped to an empirical breakout
-probability fitted on the 12 practice snapshots. Picks are added greedily
-while the next pick's probability beats the current expected DCG, so quiet
-weeks get few picks and viral weeks get 10. If the established games are
-shrinking (drift < 0.92), the answer is the empty list: a nothing-breaks-out
-week.
+log daily visits, capped to [-0.05, 0.15]/day. The projected/needed ratio
+is boosted by staying power (favorites share x20, session length) and
+damped for old games, then mapped to an empirical breakout probability
+per score bin (raw rates, floored at 0.007). Picks are added greedily
+while the next pick's probability beats the current expected DCG.
+Shrinking established games (drift < 0.92) mean an empty list.
 
-Dev results on the 13 public examples: 12/13 pass (ex1 exact, 11/12
-practice above the 0.4 bar; only p01, a 2-breakout quiet week with a
-3-day-old breakout, scores 0.25).
+Leave-one-case-out, bins refit per fold: mean DCG 0.70, 11/12 above 0.4,
+6/9 above 0.6. Terms ablated held-out (fav 20 beat fav 12 by +0.013 mean DCG); ensembles and short-history
+fixes tested and rejected.
