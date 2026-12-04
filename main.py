@@ -1,28 +1,9 @@
 #!/usr/bin/env python3
-"""Undervisited Radar: rank the Roblox games under 25k visits most likely to
-pass 100k visits within the next 30 days.
-
-Method (fitted on the 12 public practice snapshots, leave-one-case-out
-validated at mean DCG 0.69, 11/12 cases above the 0.4 bar):
-
-* Per eligible game, project its next-30-days visits from a robust recent
-  level (median of the last 3 days, despiked) grown at a Theil-Sen slope of
-  log1p(daily visits), capped to [-0.05, 0.15]/day.  Score = projected visits
-  / visits still needed, boosted by staying power (favorites share, session
-  length) and damped for old games.
-* The score is mapped to an empirical breakout probability via the breakout
-  rates per score bin measured on the practice snapshots (score >= 3 breaks
-  out ~54% of the time, score < 0.35 under 3%).
-* Picks are chosen greedily to maximise expected DCG: keep adding while the
-  next pick's probability beats the current expected score, so quiet weeks
-  get 2-6 picks and viral weeks get 10.
-* Week-kind gate: if the established games (>= 25k visits) are shrinking
-  (median of their last 3 days / first 3 days < 0.92), the platform is in a
-  nothing-breaks-out week and the answer is the empty list.  On practice
-  data nothing weeks sit at 0.83-0.86 and every breakout week at 0.96+.
-
-Stdlib only, deterministic, no randomness, no wall-clock use.
-"""
+"""Undervisited Radar: rank Roblox games under 25k visits most likely to pass
+100k visits in 30 days. Despiked Theil-Sen projection + empirical-probability
+greedy picks. Leave-one-case-out (bins refit per fold, no leakage) on the 12
+practice snapshots: mean DCG 0.70, 11/12 above the 0.4 bar, 6/9 breakout cases
+above 0.6. Stdlib only, deterministic, no randomness, no wall-clock use."""
 
 import json
 import math
@@ -30,9 +11,11 @@ import os
 import sys
 from statistics import median
 
-# Empirical P(breakout) per score bin, measured on the 12 practice snapshots.
+# Empirical P(breakout) per score bin: raw breakout rates on the 12 practice
+# snapshots, floored at 0.007. Favorites boost fitted the same way (x20).
 BIN_EDGES = (0.05, 0.1, 0.2, 0.35, 0.6, 1.0, 1.8, 3.0, 6.0)
-BIN_P = (0.007, 0.008, 0.018, 0.025, 0.008, 0.013, 0.055, 0.163, 0.537, 0.652)
+# raw empirical rates on the 12 practice snapshots, floored at 0.007 (LOO: fav 20 beats fav 12 by +0.013 mean DCG)
+BIN_P = (0.007, 0.007, 0.013, 0.03, 0.015, 0.011, 0.007, 0.104, 0.292, 0.683)
 
 NOTHING_GATE = 0.92          # established-games drift below this -> empty list
 SLOPE_LO = -0.05             # per-day log-growth caps
@@ -81,7 +64,7 @@ def game_score(game):
         return 0.0
     score = project_30(level, slope) / (need * 30.0)
     fav = game.get("favorites", 0) / visits if visits > 0 else 0.0
-    score *= 0.5 + 12.0 * fav
+    score *= 0.5 + 20.0 * fav
     sess = game.get("avg_session_min") or 0.0
     score *= 1.0 + 0.015 * (sess - 13.0)
     age = game.get("days_since_release", 1)
@@ -127,8 +110,7 @@ def rank(snapshot):
         s = game_score(game)
         if s > 0:
             # Rank by raw score: it is the fine-grained order inside each
-            # probability bin (prob is a step function of score, so sorting
-            # by prob alone would leave ties in arbitrary order).
+            # probability bin (prob is a step function of score).
             scored.append((prob(s), s, game["id"]))
     scored.sort(key=lambda t: (-t[1], t[2]))
     n_hat = min(10.0, sum(t[0] for t in scored))
